@@ -70,15 +70,6 @@ class _SessionAuth:
             values["expires_at"] = int(time.time() + payload["expires_in"])
         return self.parse(values, path=path)
 
-    def credentials(self, *, path: Path) -> Credentials:
-        return Credentials(
-            access_token=self.access_token,
-            refresh_token=self.refresh_token,
-            user_id=self.user_id,
-            expires_at=self.expires_at,
-            session_path=path,
-        )
-
 
 @dataclass(slots=True)
 class _SessionDocument:
@@ -95,6 +86,30 @@ class _SessionDocument:
             raise CredentialsError(f"Cannot read {path}: {exc}") from None
         if not isinstance(outer, dict):
             raise CredentialsError(f"Unexpected session format in {path}.")
+
+        provider = outer.get("authProviderId")
+        if provider == "workos" or (
+            provider is None and outer.get("workosSession") is not None
+        ):
+            session = outer.get("workosSession")
+            if not isinstance(session, dict):
+                raise CredentialsError(
+                    f"Missing WorkOS session in {path}. Sign in with Wispr Flow."
+                )
+            auth = _SessionAuth.parse(
+                {
+                    "access_token": session.get("accessToken"),
+                    "user": {"id": session.get("userId")},
+                    "expires_at": session.get("expiresAt"),
+                },
+                path=path,
+            )
+            return cls(
+                outer=outer,
+                storage_key="workosSession",
+                auth=auth,
+                auth_was_json_string=False,
+            )
 
         keys = [
             key
@@ -125,12 +140,16 @@ class _SessionDocument:
         )
 
     @property
-    def project_ref(self) -> str:
+    def project_ref(self) -> str | None:
+        if self.storage_key == "workosSession":
+            return None
         return _project_ref(self.storage_key)
 
     def with_refresh(
         self, payload: dict[str, Any], *, path: Path
     ) -> "_SessionDocument":
+        if self.storage_key == "workosSession":
+            raise CredentialsError("Wispr Flow manages refresh for WorkOS sessions.")
         return replace(self, auth=self.auth.with_refresh(payload, path=path))
 
     def to_json(self) -> str:
@@ -149,10 +168,21 @@ class DesktopSessionStore:
         self.path = path if path is not None else _default_session_path()
 
     def load(self) -> Credentials:
-        return self._read().auth.credentials(path=self.path)
+        document = self._read()
+        auth = document.auth
+        return Credentials(
+            access_token=auth.access_token,
+            refresh_token=auth.refresh_token,
+            user_id=auth.user_id,
+            expires_at=auth.expires_at,
+            session_path=self.path,
+            provider="workos"
+            if document.storage_key == "workosSession"
+            else "supabase",
+        )
 
     @property
-    def project_ref(self) -> str:
+    def project_ref(self) -> str | None:
         return self._read().project_ref
 
     def save_refresh(self, payload: dict[str, Any]) -> Credentials:

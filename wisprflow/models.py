@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 
 class WritingStyle(IntEnum):
@@ -149,6 +149,7 @@ class Credentials:
     user_id: str
     expires_at: float | None
     session_path: Path
+    provider: Literal["supabase", "workos"] = "supabase"
 
     def is_fresh(self, *, now: float, skew_seconds: float = 120.0) -> bool:
         return self.expires_at is None or now < self.expires_at - skew_seconds

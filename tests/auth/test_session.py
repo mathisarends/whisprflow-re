@@ -103,6 +103,20 @@ def test_missing_session_points_at_the_desktop_login(tmp_path):
         store.load()
 
 
+def test_refresh_cannot_overwrite_a_workos_session(tmp_path, jwt):
+    path = tmp_path / "session.json"
+    session = {"workosSession": {"accessToken": jwt(sub="user", exp=2000)}}
+    path.write_text(json.dumps(session))
+    store = DesktopSessionStore(path)
+
+    assert store.project_ref is None
+    credentials = store.load()
+    assert (credentials.user_id, credentials.expires_at) == ("user", 2000)
+    with pytest.raises(CredentialsError, match="WorkOS"):
+        store.save_refresh({"access_token": "other-token"})
+    assert json.loads(path.read_text()) == session
+
+
 def test_unreadable_session_is_reported_with_its_path(tmp_path):
     store = DesktopSessionStore(tmp_path)
 
@@ -116,6 +130,7 @@ def test_unreadable_session_is_reported_with_its_path(tmp_path):
         ("{not json", "Cannot read"),
         ('["list"]', "Unexpected session format"),
         ("{}", "found 0"),
+        ('{"authProviderId":"workos","sb-old-auth-token":{}}', "Missing WorkOS"),
         (
             '{"sb-a-auth-token": {}, "sb-b-auth-token": {}}',
             "found 2",

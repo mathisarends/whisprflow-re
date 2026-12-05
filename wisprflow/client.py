@@ -93,9 +93,11 @@ class WisprClient:
             config_path=config_path,
             auto_discover=auto_discover,
         )
-        refresher = SupabaseTokenRefresher(
-            project_ref=store.project_ref,
-            key_resolver=resolver,
+        project_ref = store.project_ref
+        refresher = (
+            SupabaseTokenRefresher(project_ref=project_ref, key_resolver=resolver)
+            if project_ref is not None
+            else None
         )
         auth = DesktopAuth(store, refresher)
         options_provider = None
