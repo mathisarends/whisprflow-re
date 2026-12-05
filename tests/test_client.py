@@ -1,12 +1,15 @@
+import asyncio
 import json
+import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 import pytest
 
 from wisprflow import (
     AppType,
+    AsyncWisprClient,
     CredentialsError,
     DefaultPublishableKeyResolver,
     EditingStrength,
@@ -131,6 +134,46 @@ def test_a_file_source_is_normalized_before_upload(monkeypatch):
     monkeypatch.setattr("wisprflow.client.normalized_audio", fake_normalized_audio)
 
     assert client(transport).transcribe(source).final == "From file"
+
+
+def test_async_desktop_client_prepares_files_off_the_event_loop(
+    monkeypatch, write_session
+):
+    source = Path("recording.mp3")
+    loop_thread = threading.get_ident()
+
+    @contextmanager
+    def fake_normalized_audio(path):
+        assert path == source
+        assert threading.get_ident() != loop_thread
+        yield b"RIFF normalized wav"
+
+    class RecordingAsyncTransport:
+        @asynccontextmanager
+        async def stream(self, requests, *, route, access_token, timeout):
+            assert threading.get_ident() == loop_thread
+            assert access_token.startswith("eyJ")
+            assert b"RIFF normalized wav" in list(requests)[-1]
+
+            async def responses():
+                yield _message(1, _message(1, _string(2, "From file")))
+
+            yield responses()
+
+    monkeypatch.setattr("wisprflow.client.normalized_audio", fake_normalized_audio)
+    instance = AsyncWisprClient.from_desktop(
+        session_path=write_session(expires_at=9_999_999_999),
+        transport=RecordingAsyncTransport(),
+    )
+
+    async def run():
+        assert (await instance.auth_status()).ok
+        output = await instance.transcribe(
+            source, options=TranscriptionOptions(replacements={"file": "MP3"})
+        )
+        assert output.final == "From MP3"
+
+    asyncio.run(run())
 
 
 def test_an_unsupported_source_names_the_offending_type():

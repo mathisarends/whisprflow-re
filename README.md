@@ -33,16 +33,35 @@ uv sync --extra microphone
 ## Quick start
 
 ```python
+import asyncio
+
+from wisprflow import AsyncWisprClient
+
+
+async def main(client: AsyncWisprClient) -> None:
+    result = await client.transcribe("recording.mp3")
+    print(result.final)
+
+
+if __name__ == "__main__":
+    asyncio.run(main(AsyncWisprClient.from_desktop()))
+```
+
+`from_desktop()` finds the desktop session in its standard location. Audio files
+are converted to the required format through FFmpeg before transcription. The
+async client runs blocking preparation in a worker thread and uses async gRPC
+for transcription. Cancelling an active RPC closes its channel. Preparation
+already running in a worker thread finishes in the background.
+
+For synchronous scripts, use `WisprClient`:
+
+```python
 from wisprflow import WisprClient
 
 client = WisprClient.from_desktop()
 result = client.transcribe("recording.mp3")
-
 print(result.final)
 ```
-
-`from_desktop()` finds the desktop session in its standard location. Audio files
-are converted to the required format through FFmpeg before transcription.
 
 You can also run the included command-line example:
 

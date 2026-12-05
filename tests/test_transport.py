@@ -1,9 +1,12 @@
+import asyncio
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from wisprflow import GrpcTransport, RuntimeRoute
+from wisprflow import AsyncWisprClient, GrpcTransport, RuntimeRoute
+from wisprflow.protocol import _message, _string
 
 
 class FakeChannel:
@@ -104,3 +107,55 @@ def test_the_channel_is_closed_when_the_caller_stops_early(grpc):
     stream.close()
 
     assert grpc[0].closed is True
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_async_transcription_closes_the_grpc_channel(monkeypatch, cancel):
+    route = RuntimeRoute(host="proxy.example", port=8443)
+    channel = MagicMock()
+    channel.__aenter__ = AsyncMock(return_value=channel)
+    channel.__aexit__ = AsyncMock(return_value=False)
+    secure_channel = MagicMock(return_value=channel)
+    monkeypatch.setitem(
+        sys.modules,
+        "grpc",
+        SimpleNamespace(
+            aio=SimpleNamespace(secure_channel=secure_channel),
+            ssl_channel_credentials=lambda: "ssl-credentials",
+        ),
+    )
+
+    async def run():
+        started = asyncio.Event()
+
+        async def responses():
+            started.set()
+            if cancel:
+                await asyncio.Future()
+            yield _message(1, _message(1, _string(2, "Hello")))
+
+        call = channel.stream_stream.return_value
+        call.side_effect = lambda *args, **kwargs: responses()
+        client = AsyncWisprClient(
+            auth=lambda: "token", user_id="user-1", route=route, timeout=12.0
+        )
+        task = asyncio.create_task(client.transcribe(b"RIFF synthetic wav"))
+        await asyncio.wait_for(started.wait(), timeout=5.0)
+        if cancel:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            assert (await task).final == "Hello"
+
+        assert b"RIFF synthetic wav" in list(call.call_args.args[0])[-1]
+        assert call.call_args.kwargs == {
+            "metadata": route.metadata("token"),
+            "timeout": 12.0,
+        }
+
+    asyncio.run(run())
+
+    secure_channel.assert_called_once_with("proxy.example:8443", "ssl-credentials")
+    assert channel.stream_stream.call_args.args == (route.method,)
+    channel.__aexit__.assert_awaited_once()
