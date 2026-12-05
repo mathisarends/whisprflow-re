@@ -8,7 +8,7 @@ from wisprflow.auth import (
     SupabaseTokenRefresher,
     TokenRefresher,
 )
-from wisprflow.client import AudioSource, WisprClient
+from wisprflow.client import AsyncWisprClient, AudioSource, WisprClient
 from wisprflow.desktop_preferences import DesktopPreferencesStore
 from wisprflow.errors import (
     AudioConversionError,
@@ -32,7 +32,12 @@ from wisprflow.models import (
     TranscriptResult,
     WritingStyle,
 )
-from wisprflow.transport import GrpcTransport, Transport
+from wisprflow.transport import (
+    AsyncGrpcTransport,
+    AsyncTransport,
+    GrpcTransport,
+    Transport,
+)
 
 __all__ = [
     "AudioConversionError",
@@ -40,6 +45,9 @@ __all__ = [
     "AudioInputError",
     "AudioSource",
     "AppType",
+    "AsyncGrpcTransport",
+    "AsyncTransport",
+    "AsyncWisprClient",
     "AuthStatus",
     "Credentials",
     "CredentialsError",

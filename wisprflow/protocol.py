@@ -1,6 +1,6 @@
 import re
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import AsyncIterable, Iterable, Iterator
 
 from wisprflow.errors import ProtocolError
 from wisprflow.models import (
@@ -32,13 +32,30 @@ def decode_responses(
 ) -> TranscriptResult:
     best: dict[str, str | int] = {}
     for response in responses:
-        if not response or response[0] == 0x22:
-            continue
-        parsed = _parse_response(response)
-        for key, value in parsed.items():
-            if value not in (None, "", 0):
-                best[key] = value
+        _merge_response(best, response)
+    return _transcript_result(best, options)
 
+
+async def decode_async_responses(
+    responses: AsyncIterable[bytes], options: TranscriptionOptions
+) -> TranscriptResult:
+    best: dict[str, str | int] = {}
+    async for response in responses:
+        _merge_response(best, response)
+    return _transcript_result(best, options)
+
+
+def _merge_response(best: dict[str, str | int], response: bytes) -> None:
+    if not response or response[0] == 0x22:
+        return
+    for key, value in _parse_response(response).items():
+        if value not in (None, "", 0):
+            best[key] = value
+
+
+def _transcript_result(
+    best: dict[str, str | int], options: TranscriptionOptions
+) -> TranscriptResult:
     raw = _clean_text(str(best.get("raw", "")))
     formatted = _clean_text(str(best.get("formatted", "")))
     plaintext = _clean_text(str(best.get("plaintext", "")))
