@@ -1,3 +1,5 @@
+import json
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -5,6 +7,7 @@ import pytest
 
 from wisprflow import (
     AppType,
+    CredentialsError,
     DefaultPublishableKeyResolver,
     EditingStrength,
     RuntimeRoute,
@@ -175,6 +178,38 @@ def test_from_desktop_transcribes_with_the_desktop_identity(write_session):
 
     assert output.final == "From desktop"
     assert transport.calls[0][1]["access_token"].startswith("eyJ")
+
+
+def test_from_desktop_follows_workos_token_renewal(tmp_path):
+    now = int(time.time())
+    path = tmp_path / "session.json"
+    session = {
+        "authProviderId": "workos",
+        "workosSession": {
+            "accessToken": "first-token",
+            "refreshToken": "desktop-owned",
+            "userId": "workos-user",
+            "expiresAt": now - 1,
+        },
+        "sb-old-auth-token": {},
+    }
+    path.write_text(json.dumps(session))
+    transport = RecordingTransport()
+    instance = WisprClient.from_desktop(session_path=path, transport=transport)
+
+    assert instance.auth_status().refresh_available is False
+    with pytest.raises(CredentialsError, match="Open Wispr Flow"):
+        instance.transcribe(b"audio")
+    assert transport.calls == []
+    assert json.loads(path.read_text()) == session
+
+    session["workosSession"].update(accessToken="renewed-token", expiresAt=now + 30)
+    path.write_text(json.dumps(session))
+    assert instance.auth_status().status == "near_expiry"
+    assert instance.transcribe(b"audio").final == "Hello world"
+    packets, kwargs = transport.calls[0]
+    assert b"workos-user" in packets[0]
+    assert kwargs["access_token"] == "renewed-token"
 
 
 def test_from_desktop_can_load_preferences_from_the_desktop_files(

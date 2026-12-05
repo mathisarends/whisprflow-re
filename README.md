@@ -138,12 +138,12 @@ transcription, and explicitly supplied `TranscriptionOptions` take precedence.
 
 ## Authentication
 
-The client uses the current Wispr Flow desktop login and refreshes an expired
-access token when possible. In the normal case, no authentication configuration
-is required.
+The client rereads the current Wispr Flow desktop login for each transcription.
+For WorkOS sessions, the desktop app manages token renewal. If the access token
+expires, open Wispr Flow, sign in if prompted, then retry with the same client.
 
-If automatic discovery is unavailable, provide the public Supabase key through
-one of these sources, in priority order:
+For older Supabase sessions, the client can refresh an expired token itself.
+It resolves the public Supabase key from these sources in priority order:
 
 1. The `supabase_anon_key` argument to `WisprClient.from_desktop()`
 2. `supabase_anon_keys["<project ref>"]` in the SDK config file

@@ -41,6 +41,13 @@ class DesktopAuth:
     def __call__(self) -> str:
         with self._lock:
             credentials = self.store.load()
+            if credentials.provider == "workos":
+                if credentials.is_fresh(now=self._clock(), skew_seconds=0):
+                    return credentials.access_token
+                raise CredentialsError(
+                    "Wispr WorkOS access token expired. Open Wispr Flow to renew "
+                    "the session, sign in again if prompted, then retry."
+                )
             if credentials.is_fresh(
                 now=self._clock(), skew_seconds=self.refresh_skew_seconds
             ):
